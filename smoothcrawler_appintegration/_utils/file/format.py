@@ -156,12 +156,31 @@ class XLSXFormat(File):
         self.__Sheet_Page_Name = sheet_page
 
 
+    @property
+    def _is_write_mode(self) -> bool:
+        # Same letters Python's built-in open() uses to mean "may modify the file".
+        return any(_flag in (self.mode or "") for _flag in ("w", "a", "x", "+"))
+
+
+    @property
+    def _is_read_mode(self) -> bool:
+        return not self._is_write_mode and (self.mode or "").startswith("r")
+
+
     def open(self) -> None:
-        self.__WorkBook: Workbook = Workbook()
-        self.__Sheet_Page = self.__WorkBook.create_sheet(index=0, title=self.__Sheet_Page_Name)
+        # Only write mode builds a new workbook. Read mode must never create one, otherwise
+        # close() would replace the user's file with an empty workbook. An empty or unknown
+        # mode opens nothing and so can never write.
+        if self._is_write_mode:
+            self.__WorkBook: Workbook = Workbook()
+            self.__Sheet_Page = self.__WorkBook.create_sheet(index=0, title=self.__Sheet_Page_Name)
+        elif self._is_read_mode:
+            self.__WorkBook = load_workbook(filename=self.file_path, read_only=True)
 
 
     def write(self, data: Iterable[Iterable]) -> None:
+        if self.__Sheet_Page is None:
+            raise ValueError(f"Cannot write XLSX file with mode '{self.mode}'. Open it with a writing mode first.")
         for d in data:
             _handled_d = self._handle_data_row(data=d)
             self.__Sheet_Page.append(_handled_d)
@@ -173,17 +192,30 @@ class XLSXFormat(File):
 
 
     def read(self) -> Iterable[Iterable]:
-        _workbook = load_workbook(filename=self.file_path, read_only=True)
-        _sheet_page_data = []
-        for _sheet in _workbook:
-            for _row in _sheet.iter_rows(min_row=_sheet.min_row, max_row=_sheet.max_row, min_col=_sheet.min_column, max_col=_sheet.max_column):
-                _data_row = [_cell.value for _cell in _row]
-                _sheet_page_data.append(_data_row)
-        return _sheet_page_data
+        _opened_here = not self._is_read_mode or self.__WorkBook is None
+        _workbook = load_workbook(filename=self.file_path, read_only=True) if _opened_here else self.__WorkBook
+        try:
+            _sheet_page_data = []
+            for _sheet in _workbook:
+                for _row in _sheet.iter_rows(min_row=_sheet.min_row, max_row=_sheet.max_row, min_col=_sheet.min_column, max_col=_sheet.max_column):
+                    _data_row = [_cell.value for _cell in _row]
+                    _sheet_page_data.append(_data_row)
+            return _sheet_page_data
+        finally:
+            if _opened_here:
+                _workbook.close()
 
 
     def close(self) -> None:
-        self.__WorkBook.save(self.file_path)
+        if self.__WorkBook is None:
+            return
+        try:
+            if self._is_write_mode:
+                self.__WorkBook.save(self.file_path)
+        finally:
+            self.__WorkBook.close()
+            self.__WorkBook = None
+            self.__Sheet_Page = None
 
 
     @staticmethod

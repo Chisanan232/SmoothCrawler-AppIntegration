@@ -65,8 +65,13 @@ class TestXLSXTask(AppIntegrationTaskTestSpec):
     """
 
     @pytest.fixture(scope="class")
-    def task(self) -> Generic[_AppIntegrationTaskGeneric]:
-        return XLSXTask(file=Test_XLSX_File_Path, mode="")
+    def task_for_generating(self, task: _AppIntegrationTask) -> XLSXTask:
+        return XLSXTask(file=Test_XLSX_File_Path, mode=Test_Writing_Mode)
+
+
+    @pytest.fixture(scope="class")
+    def task_for_acquiring(self, task: _AppIntegrationTask) -> XLSXTask:
+        return XLSXTask(file=Test_XLSX_File_Path, mode=Test_Reading_Mode)
 
 
     def _testing_data(self) -> Union[Iterable[Iterable], Any]:
